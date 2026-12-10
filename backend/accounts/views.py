@@ -1,3 +1,8 @@
+import base64
+import io
+
+import pyotp
+import qrcode
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -39,3 +44,50 @@ class LoginView(APIView):
 class MeView(APIView):
     def get(self, request):
         return Response(UserSerializer(request.user).data)
+
+
+class MFASetupView(APIView):
+    def post(self, request):
+        profile = request.user.profile
+        if profile.mfa_enabled:
+            return Response(
+                {'error': 'MFA is already enabled.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        secret = pyotp.random_base32()
+        profile.mfa_secret = secret
+        profile.save()
+        totp = pyotp.TOTP(secret)
+        otpauth_url = totp.provisioning_uri(
+            name=request.user.email,
+            issuer_name='SecureDoc Vault',
+        )
+        qr_image = qrcode.make(otpauth_url)
+        buffer = io.BytesIO()
+        qr_image.save(buffer, format='PNG')
+        qr_base64 = base64.b64encode(buffer.getvalue()).decode()
+        return Response({
+            'secret': secret,
+            'otpauth_url': otpauth_url,
+            'qr_code': qr_base64,
+        })
+
+
+class MFAVerifySetupView(APIView):
+    def post(self, request):
+        profile = request.user.profile
+        code = request.data.get('code', '')
+        if not profile.mfa_secret:
+            return Response(
+                {'error': 'MFA setup not started.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        totp = pyotp.TOTP(profile.mfa_secret)
+        if not totp.verify(code, valid_window=1):
+            return Response(
+                {'error': 'Invalid code.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        profile.mfa_enabled = True
+        profile.save()
+        return Response({'message': 'MFA enabled successfully.'})
