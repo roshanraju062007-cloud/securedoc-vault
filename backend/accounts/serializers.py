@@ -23,3 +23,14 @@ class RegisterSerializer(serializers.ModelSerializer):
         )
         UserProfile.objects.create(user=user)
         return user
+
+class LoginSerializer(serializers.Serializer):
+    username = serializers.CharField()
+    password = serializers.CharField(write_only=True)
+
+class UserSerializer(serializers.ModelSerializer):
+    mfa_enabled = serializers.BooleanField(source='profile.mfa_enabled', read_only=True)
+
+    class Meta:
+        model = User
+        fields = ['id', 'username', 'email', 'mfa_enabled']
