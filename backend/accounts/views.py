@@ -1,5 +1,6 @@
 import base64
 import io
+from datetime import timedelta
 
 import pyotp
 import qrcode
@@ -9,7 +10,19 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.utils import timezone
 from .serializers import RegisterSerializer, LoginSerializer, UserSerializer
+
+MAX_FAILED_ATTEMPTS = 5
+LOCK_MINUTES = 15
+
+
+def register_failed_attempt(profile):
+    profile.failed_attempts += 1
+    if profile.failed_attempts >= MAX_FAILED_ATTEMPTS:
+        profile.locked_until = timezone.now() + timedelta(minutes=LOCK_MINUTES)
+        profile.failed_attempts = 0
+    profile.save()
 
 
 class RegisterView(generics.CreateAPIView):
@@ -24,15 +37,42 @@ class LoginView(APIView):
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = authenticate(
-            username=serializer.validated_data['username'],
-            password=serializer.validated_data['password'],
-        )
+        username = serializer.validated_data['username']
+        password = serializer.validated_data['password']
+        code = serializer.validated_data.get('code', '')
+
+        user = authenticate(username=username, password=password)
         if user is None:
+            existing = User.objects.filter(username=username).first()
+            if existing:
+                register_failed_attempt(existing.profile)
             return Response(
                 {'error': 'Invalid username or password.'},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
+
+        profile = user.profile
+        if profile.locked_until and profile.locked_until > timezone.now():
+            return Response(
+                {'error': 'Account locked. Try again after 15 minutes.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if profile.mfa_enabled:
+            if not code:
+                return Response({'mfa_required': True})
+            totp = pyotp.TOTP(profile.mfa_secret)
+            if not totp.verify(code, valid_window=1):
+                register_failed_attempt(profile)
+                return Response(
+                    {'error': 'Invalid MFA code.'},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+
+        profile.failed_attempts = 0
+        profile.locked_until = None
+        profile.save()
+
         refresh = RefreshToken.for_user(user)
         return Response({
             'access': str(refresh.access_token),

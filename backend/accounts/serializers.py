@@ -27,6 +27,7 @@ class RegisterSerializer(serializers.ModelSerializer):
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField()
     password = serializers.CharField(write_only=True)
+    code = serializers.CharField(required=False, allow_blank=True, default='')
 
 class UserSerializer(serializers.ModelSerializer):
     mfa_enabled = serializers.BooleanField(source='profile.mfa_enabled', read_only=True)
