@@ -34,6 +34,14 @@ export default function Dashboard() {
                 <p className="mt-4">
                     MFA status: {user.mfa_enabled ? 'Enabled' : 'Not enabled'}
                 </p>
+                {!user.mfa_enabled && (
+                    <button
+                        onClick={() => navigate('/mfa-setup')}
+                        className="mt-4 bg-blue-600 text-white px-4 py-2 rounded"
+                    >
+                        Setup MFA
+                    </button>
+                )}
             </main>
         </div>
     )

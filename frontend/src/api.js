@@ -5,8 +5,9 @@ const api = axios.create({
 })
 
 api.interceptors.request.use((config) => {
+    const isAuthPage = config.url.includes('/auth/login/') || config.url.includes('/auth/register/')
     const token = localStorage.getItem('access')
-    if (token) {
+    if (token && !isAuthPage) {
         config.headers.Authorization = `Bearer ${token}`
     }
     return config
